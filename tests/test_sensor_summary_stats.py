@@ -370,6 +370,36 @@ def test_reverse_stats_absent_when_paired_coordinator_has_no_stats_store():
     assert ATTR_REVERSE_AVG_DELAY_7D not in attrs
 
 
+# ---------------------------------------------------------------------------
+# Recorder exclusion for large, card-only attributes (issue 222)
+# ---------------------------------------------------------------------------
+
+
+def test_summary_excludes_large_attributes_from_recorder():
+    """CommuteSummarySensor marks all_trains/all_trains_json/nrcc_messages unrecorded.
+
+    These attributes carry the full per-train payload for custom Lovelace
+    cards and can exceed the recorder's 16KB state-attribute limit when
+    several trains are tracked. They must stay off the recorder's history
+    while remaining present on the live state for the card.
+    """
+    assert CommuteSummarySensor._unrecorded_attributes == frozenset(
+        {"all_trains", "all_trains_json", "nrcc_messages"}
+    )
+
+
+def test_summary_still_exposes_excluded_attributes_on_live_state():
+    """Excluding attributes from the recorder must not remove them from the live state."""
+    sensor, coordinator = _make_sensor()
+    coordinator.data["nrcc_messages"] = ["Minor delays expected."]
+
+    attrs = sensor.extra_state_attributes
+
+    assert "all_trains" in attrs
+    assert "all_trains_json" in attrs
+    assert attrs["nrcc_messages"] == ["Minor delays expected."]
+
+
 def test_coordinator_not_matched_as_its_own_reverse():
     """The sensor's own coordinator is never used as its reverse, even if its origin/destination
     are patched to match the reverse route."""
