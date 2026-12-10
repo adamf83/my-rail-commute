@@ -267,6 +267,14 @@ class NationalRailCommuteEntity(CoordinatorEntity[NationalRailDataUpdateCoordina
 class CommuteSummarySensor(NationalRailCommuteEntity, SensorEntity):
     """Sensor for commute summary."""
 
+    # These attributes carry the full per-train payload (and a duplicate JSON
+    # string of it) for custom Lovelace cards. With several tracked trains
+    # they can exceed the recorder's 16KB state-attribute limit, so they are
+    # excluded from history while remaining on the live state for the card.
+    _unrecorded_attributes = frozenset(
+        {"all_trains", "all_trains_json", "nrcc_messages"}
+    )
+
     def __init__(
         self,
         coordinator: NationalRailDataUpdateCoordinator,
@@ -1016,6 +1024,12 @@ class NextTrainSensor(NationalRailCommuteEntity, SensorEntity):
 
 class LegSummarySensor(NationalRailCommuteEntity, SensorEntity):
     """Sensor for a single leg's summary within a multi-leg journey."""
+
+    # See CommuteSummarySensor._unrecorded_attributes: same large, card-only
+    # payload that can exceed the recorder's state-attribute size limit.
+    _unrecorded_attributes = frozenset(
+        {"all_trains", "all_trains_json", "nrcc_messages"}
+    )
 
     def __init__(
         self,
