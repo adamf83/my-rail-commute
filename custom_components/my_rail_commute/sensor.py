@@ -1441,6 +1441,12 @@ class DelayRepayClaimsSensor(NationalRailCommuteEntity, SensorEntity):
     get_delay_repay_claims service.
     """
 
+    # The claim lists can exceed the recorder's 16KB state-attribute limit, so
+    # they are excluded from history while remaining on the live state, which
+    # is what cards and templates read. The small summary attributes (counts,
+    # oldest date and deadline) are still recorded.
+    _unrecorded_attributes = frozenset({ATTR_CLAIMS, ATTR_PENDING_CLAIMS})
+
     def __init__(
         self,
         coordinator: NationalRailDataUpdateCoordinator,
