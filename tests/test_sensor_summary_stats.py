@@ -384,7 +384,15 @@ def test_summary_excludes_large_attributes_from_recorder():
     while remaining present on the live state for the card.
     """
     assert CommuteSummarySensor._unrecorded_attributes == frozenset(
-        {"all_trains", "all_trains_json", "nrcc_messages"}
+        {
+            "all_trains",
+            "all_trains_json",
+            "nrcc_messages",
+            "favourite_trains",
+            "services_by_destination",
+            "legs",
+            "connections",
+        }
     )
 
 

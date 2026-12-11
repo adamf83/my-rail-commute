@@ -271,8 +271,18 @@ class CommuteSummarySensor(NationalRailCommuteEntity, SensorEntity):
     # string of it) for custom Lovelace cards. With several tracked trains
     # they can exceed the recorder's 16KB state-attribute limit, so they are
     # excluded from history while remaining on the live state for the card.
+    # favourite_trains, services_by_destination, legs and connections also embed
+    # full service data (including calling points) and are card-only.
     _unrecorded_attributes = frozenset(
-        {"all_trains", "all_trains_json", "nrcc_messages"}
+        {
+            "all_trains",
+            "all_trains_json",
+            "nrcc_messages",
+            "favourite_trains",
+            "services_by_destination",
+            ATTR_LEGS,
+            ATTR_CONNECTIONS,
+        }
     )
 
     def __init__(
