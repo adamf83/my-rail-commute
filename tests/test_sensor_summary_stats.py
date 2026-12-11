@@ -424,3 +424,12 @@ def test_coordinator_not_matched_as_its_own_reverse():
     attrs = sensor.extra_state_attributes
 
     assert ATTR_REVERSE_ON_TIME_PCT_TODAY not in attrs
+
+
+def test_delay_repay_claims_excludes_large_attributes_from_recorder():
+    """The claim lists are kept out of history but stay on the live state."""
+    from custom_components.my_rail_commute.sensor import DelayRepayClaimsSensor
+
+    assert DelayRepayClaimsSensor._unrecorded_attributes == frozenset(
+        {"claims", "pending_claims"}
+    )
