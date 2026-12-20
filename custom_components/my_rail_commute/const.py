@@ -210,6 +210,25 @@ FAVOURITE_BOARD_MIN_ROWS: Final = 20
 # operators' trains are not cut off by a low num_services setting
 OPERATOR_FILTER_MIN_ROWS: Final = 20
 
+# "Leave by" sensors: the latest moment to leave and still catch a train
+# (opt-in per config entry)
+CONF_LEAVE_BY_ENABLED: Final = "leave_by_enabled"
+CONF_WALK_TIME: Final = "walk_time"
+CONF_LEAVE_BUFFER: Final = "leave_buffer"
+# Optional travel-time sensor (Waze, Google, HERE ...); when it has a value it
+# replaces the fixed walk time
+CONF_TRAVEL_TIME_ENTITY: Final = "travel_time_entity"
+
+DEFAULT_WALK_TIME: Final = 10  # minutes
+DEFAULT_LEAVE_BUFFER: Final = 5  # minutes
+MIN_WALK_TIME: Final = 0
+MAX_WALK_TIME: Final = 120
+MIN_LEAVE_BUFFER: Final = 0
+MAX_LEAVE_BUFFER: Final = 30
+
+TRAVEL_SOURCE_LIVE: Final = "live"
+TRAVEL_SOURCE_FIXED: Final = "fixed"
+
 # Attribute names for historical sensors
 ATTR_ON_TIME_PCT_TODAY: Final = "on_time_pct_today"
 ATTR_ON_TIME_PCT_7D: Final = "on_time_pct_7day"

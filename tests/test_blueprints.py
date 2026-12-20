@@ -68,6 +68,7 @@ def test_blueprint_set_is_complete() -> None:
         "commute_status_change",
         "pre_departure_reminder",
         "time_to_leave",
+        "leave_by_alert",
         "disruption_alert",
         "platform_change_alert",
         "connection_alert",
@@ -623,6 +624,133 @@ async def test_time_to_leave_mentions_delay(hass, freezer, notify_calls) -> None
     await _tick(hass, freezer, MONDAY_0730.replace(hour=8, minute=16))
     assert len(notify_calls) == 1
     assert "10 min late and now leaves at 08:40" in notify_calls[0].data["message"]
+
+
+def _leave_by_state(hass, sensor: str, when: datetime, **attrs) -> None:
+    hass.states.async_set(
+        sensor,
+        when.astimezone(ZoneInfo("UTC")).isoformat(),
+        {
+            "device_class": "timestamp",
+            "departure_time": "08:15",
+            "scheduled_departure": "08:15",
+            "delay_minutes": 0,
+            "platform": "4",
+            **attrs,
+        },
+    )
+
+
+async def test_leave_by_alert(hass, freezer, notify_calls) -> None:
+    """Alerts once, the chosen number of minutes before the leave-by time."""
+    sensor = "sensor.weekend_favourite_09_12_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(hass, "leave_by_alert", {"leave_by_sensor": sensor})
+
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=50))
+    assert notify_calls == []  # 10 minutes to go, alert is 5 before
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=56))
+    assert len(notify_calls) == 1
+    assert notify_calls[0].data["message"] == (
+        "The 08:15 train leaves from platform 4. Leave in 4 min."
+    )
+    # No repeat, and nothing once the time has passed
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=58))
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=8, minute=10))
+    assert len(notify_calls) == 1
+
+
+async def test_leave_by_alert_follows_delay(hass, freezer, notify_calls) -> None:
+    """A later leave-by time (delayed train) moves the alert with it."""
+    sensor = "sensor.weekend_next_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(hass, "leave_by_alert", {"leave_by_sensor": sensor})
+
+    _leave_by_state(
+        hass,
+        sensor,
+        MONDAY_0730.replace(hour=8, minute=20),
+        departure_time="08:35",
+        delay_minutes=20,
+    )
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=58))
+    assert notify_calls == []
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=8, minute=16))
+    assert len(notify_calls) == 1
+    assert "20 min late and now leaves at 08:35" in notify_calls[0].data["message"]
+
+
+async def test_leave_by_alert_ignores_unknown_sensor(
+    hass, freezer, notify_calls
+) -> None:
+    """A cancelled train (sensor has no value) never alerts."""
+    sensor = "sensor.weekend_train_1_leave_by"
+    freezer.move_to(MONDAY_0730)
+    hass.states.async_set(sensor, "unknown")
+    await _setup(hass, "leave_by_alert", {"leave_by_sensor": sensor})
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=8, minute=0))
+    assert notify_calls == []
+
+
+async def test_leave_by_alert_days_and_window(hass, freezer, notify_calls) -> None:
+    """Weekday and time-of-day filters are respected."""
+    sensor = "sensor.weekend_favourite_09_12_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(
+        hass,
+        "leave_by_alert",
+        {"leave_by_sensor": sensor, "active_days": ["sat", "sun"]},
+    )
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=56))
+    assert notify_calls == []  # Monday
+
+
+async def test_leave_by_alert_time_window(hass, freezer, notify_calls) -> None:
+    """Alerts outside the chosen time-of-day window are suppressed."""
+    sensor = "sensor.weekend_next_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(
+        hass,
+        "leave_by_alert",
+        {"leave_by_sensor": sensor, "after_time": "09:00:00", "before_time": "10:00:00"},
+    )
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=56))
+    assert notify_calls == []
+
+
+async def test_leave_by_alert_turns_itself_off_for_one_off_train(
+    hass, freezer, notify_calls
+) -> None:
+    """With "turn off afterwards" the automation disables itself after alerting."""
+    sensor = "sensor.weekend_favourite_09_12_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(
+        hass, "leave_by_alert", {"leave_by_sensor": sensor, "disable_after": True}
+    )
+    automation_id = hass.states.async_entity_ids("automation")[0]
+    assert hass.states.get(automation_id).state == "on"
+
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=56))
+    assert len(notify_calls) == 1
+    assert hass.states.get(automation_id).state == "off"
+
+
+async def test_leave_by_alert_stays_on_by_default(hass, freezer, notify_calls) -> None:
+    """The automation is left on unless asked to turn itself off."""
+    sensor = "sensor.weekend_favourite_09_12_leave_by"
+    freezer.move_to(MONDAY_0730)
+    _leave_by_state(hass, sensor, MONDAY_0730.replace(hour=8, minute=0))
+    await _setup(hass, "leave_by_alert", {"leave_by_sensor": sensor})
+    automation_id = hass.states.async_entity_ids("automation")[0]
+    await _tick(hass, freezer, MONDAY_0730.replace(hour=7, minute=56))
+    assert len(notify_calls) == 1
+    assert hass.states.get(automation_id).state == "on"
 
 
 async def test_status_change_message_never_empty_or_repeats_name(

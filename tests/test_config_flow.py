@@ -933,6 +933,7 @@ class TestOptionsFlow:
         assert result["menu_options"] == [
             "trains",
             "disruption",
+            "leave_by",
             "delay_repay",
             "save",
         ]
