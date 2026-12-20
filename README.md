@@ -804,5 +804,5 @@ Train times and information are provided by National Rail's systems. While we st
 
 ---
 
-**Version**: 1.1.9
+**Version**: 1.2.0
 **Minimum Home Assistant Version**: 2024.1.0
