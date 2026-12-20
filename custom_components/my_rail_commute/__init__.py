@@ -18,6 +18,7 @@ from .const import (
     CONF_DELAY_REPAY_ENABLED,
     CONF_DESTINATION,
     CONF_FAVOURITE_TRAINS,
+    CONF_LEAVE_BY_ENABLED,
     CONF_NIGHT_UPDATES,
     CONF_NUM_SERVICES,
     CONF_ORIGIN,
@@ -252,14 +253,32 @@ async def async_cleanup_stale_entities(hass: HomeAssistant, entry: ConfigEntry) 
                     train_number,
                 )
 
-    # Favourite sensors whose time is no longer in the options
+    # Leave-by sensors: all go when the feature is off, otherwise the ones
+    # for trains beyond the tracked number
+    leave_by_on = bool(config.get(CONF_LEAVE_BY_ENABLED, False))
+    leave_by_train_re = re.compile(rf"^{re.escape(entry.entry_id)}_train_(\d+)_leave_by$")
+    for entity in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        match = leave_by_train_re.match(entity.unique_id)
+        if (
+            entity.unique_id == f"{entry.entry_id}_next_leave_by"
+            and not leave_by_on
+        ) or (
+            match and (not leave_by_on or int(match.group(1)) > new_num_services)
+        ):
+            entities_to_remove.append((entity.entity_id, entity.unique_id))
+
+    # Favourite sensors (and their leave-by sensors) whose time is no longer in
+    # the options
     try:
-        wanted = {
-            f"{entry.entry_id}_favourite_{favourite_slug(t)}"
+        times = [
+            favourite_slug(t)
             for t in parse_favourite_trains(config.get(CONF_FAVOURITE_TRAINS))
-        }
+        ]
     except ValueError:
-        wanted = set()
+        times = []
+    wanted = {f"{entry.entry_id}_favourite_{t}" for t in times}
+    if leave_by_on:
+        wanted |= {f"{entry.entry_id}_favourite_{t}_leave_by" for t in times}
     favourite_prefix = f"{entry.entry_id}_favourite_"
     favourites_to_remove = [
         entity.entity_id

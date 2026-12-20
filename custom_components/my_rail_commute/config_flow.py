@@ -37,6 +37,8 @@ from .const import (
     CONF_DISRUPTION_MULTIPLE_DELAY,
     CONF_DISRUPTION_SINGLE_DELAY,
     CONF_FAVOURITE_TRAINS,
+    CONF_LEAVE_BUFFER,
+    CONF_LEAVE_BY_ENABLED,
     CONF_LEG_DESTINATION,
     CONF_LEGS,
     CONF_MAJOR_DELAY_THRESHOLD,
@@ -50,9 +52,12 @@ from .const import (
     CONF_SERVICE_DETAILS_API_KEY,
     CONF_SEVERE_DELAY_THRESHOLD,
     CONF_TIME_WINDOW,
+    CONF_TRAVEL_TIME_ENTITY,
+    CONF_WALK_TIME,
     DEFAULT_DELAY_REPAY_CLAIM_WINDOW_DAYS,
     DEFAULT_DELAY_REPAY_THRESHOLDS,
     DEFAULT_DEPARTED_TRAIN_GRACE_PERIOD,
+    DEFAULT_LEAVE_BUFFER,
     DEFAULT_MAJOR_DELAY_THRESHOLD,
     DEFAULT_MIN_CONNECTION_TIME,
     DEFAULT_MINOR_DELAY_THRESHOLD,
@@ -61,6 +66,7 @@ from .const import (
     DEFAULT_NUM_SERVICES,
     DEFAULT_SEVERE_DELAY_THRESHOLD,
     DEFAULT_TIME_WINDOW,
+    DEFAULT_WALK_TIME,
     DOMAIN,
     LOCATION_SEARCH_MAX_RADIUS_MILES,
     LOCATION_SEARCH_MIN_RADIUS_MILES,
@@ -68,14 +74,18 @@ from .const import (
     MAX_DELAY_REPAY_CLAIM_WINDOW_DAYS,
     MAX_DELAY_THRESHOLD,
     MAX_GRACE_PERIOD,
+    MAX_LEAVE_BUFFER,
     MAX_NUM_SERVICES,
     MAX_TIME_WINDOW,
+    MAX_WALK_TIME,
     MIN_CONNECTION_TIME,
     MIN_DELAY_REPAY_CLAIM_WINDOW_DAYS,
     MIN_DELAY_THRESHOLD,
     MIN_GRACE_PERIOD,
+    MIN_LEAVE_BUFFER,
     MIN_NUM_SERVICES,
     MIN_TIME_WINDOW,
+    MIN_WALK_TIME,
 )
 from .coordinator import build_route_id
 from .delay_repay.schemes import build_scheme_set
@@ -1171,7 +1181,7 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
         """Show the menu of settings pages."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["trains", "disruption", "delay_repay", "save"],
+            menu_options=["trains", "disruption", "leave_by", "delay_repay", "save"],
         )
 
     async def async_step_trains(
@@ -1249,6 +1259,70 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
             step_id="disruption",
             data_schema=vol.Schema(_disruption_schema(get)),
             errors=errors,
+        )
+
+    async def async_step_leave_by(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Toggle the leave-by sensors; their details open only when on."""
+        if user_input is not None:
+            enabled = bool(user_input.get(CONF_LEAVE_BY_ENABLED, False))
+            self._draft[CONF_LEAVE_BY_ENABLED] = enabled
+            if enabled:
+                return await self.async_step_leave_by_details()
+            # Switching off keeps the stored details for when it is turned back on
+            return await self.async_step_init()
+
+        return self.async_show_form(
+            step_id="leave_by",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_LEAVE_BY_ENABLED,
+                        default=bool(self._get(CONF_LEAVE_BY_ENABLED, False)),
+                    ): selector.BooleanSelector()
+                }
+            ),
+        )
+
+    async def async_step_leave_by_details(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Edit walk time, buffer and the optional travel-time sensor."""
+        if user_input is not None:
+            data = dict(user_input)
+            # An emptied selector is simply absent from the input; store that
+            # as "none" so it overrides a previously saved sensor
+            data[CONF_TRAVEL_TIME_ENTITY] = data.get(CONF_TRAVEL_TIME_ENTITY) or ""
+            self._draft.update(data)
+            return await self.async_step_init()
+
+        travel_key = vol.Optional(CONF_TRAVEL_TIME_ENTITY)
+        current_entity = self._get(CONF_TRAVEL_TIME_ENTITY)
+        if current_entity:
+            travel_key = vol.Optional(
+                CONF_TRAVEL_TIME_ENTITY, description={"suggested_value": current_entity}
+            )
+
+        return self.async_show_form(
+            step_id="leave_by_details",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_WALK_TIME,
+                        default=self._get(CONF_WALK_TIME, DEFAULT_WALK_TIME),
+                    ): _minutes_slider(MIN_WALK_TIME, MAX_WALK_TIME),
+                    vol.Required(
+                        CONF_LEAVE_BUFFER,
+                        default=self._get(CONF_LEAVE_BUFFER, DEFAULT_LEAVE_BUFFER),
+                    ): _minutes_slider(MIN_LEAVE_BUFFER, MAX_LEAVE_BUFFER),
+                    travel_key: selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            domain="sensor", device_class="duration"
+                        )
+                    ),
+                }
+            ),
         )
 
     async def async_step_delay_repay(

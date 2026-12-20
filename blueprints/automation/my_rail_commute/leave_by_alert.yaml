@@ -1,0 +1,208 @@
+blueprint:
+  name: My Rail Commute - Leave by alert
+  description: >-
+    Get a "time to leave" alert a few minutes before the latest moment you can
+    leave and still catch a train. The time comes from a **Leave By** sensor,
+    which already allows for your walking or travel time (live, if you set a
+    travel-time sensor) and a safety buffer, and follows delays. A cancelled
+    train has no leave-by time, so it never alerts.
+
+
+    Pick the sensor for the train you care about:
+
+    * a **Favourite HH:MM Leave By** sensor for one particular train, every
+    day it runs (for example your weekend train);
+
+    * a **Train N Leave By** sensor for whichever train is in that position;
+
+    * **Next Leave By** for the first train you can still catch.
+
+
+    For a one-off train, pick its favourite sensor, tick **Turn this automation
+    off afterwards** and it switches itself off once it has alerted. Turn it
+    back on from **Settings** → **Automations & Scenes** when you want it
+    again.
+
+
+    Leave-by sensors are added in the integration's options (**Leave by**).
+
+
+    To get phone notifications, pick your phone in **Phone to notify**. The
+    title and message are filled in for you. Until then it shows a Home
+    Assistant notification.
+  domain: automation
+  author: adamf83
+  homeassistant:
+    min_version: 2024.10.0
+  source_url: https://github.com/adamf83/my-rail-commute/blob/main/blueprints/automation/my_rail_commute/leave_by_alert.yaml
+  input:
+    leave_by_sensor:
+      name: Leave by sensor
+      description: >-
+        The "Leave By" sensor of the train to alert for, for example
+        `sensor.weekend_commute_favourite_09_12_leave_by`.
+      selector:
+        entity:
+          filter:
+            - integration: my_rail_commute
+              domain: sensor
+              device_class: timestamp
+    minutes_before:
+      name: Alert this long before
+      description: >-
+        Minutes before the leave-by time. The alert is sent once, when that
+        point is reached.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+          mode: box
+    active_days:
+      name: Days of the week
+      description: Only alert on these days.
+      default: [mon, tue, wed, thu, fri, sat, sun]
+      selector:
+        select:
+          multiple: true
+          options:
+            - mon
+            - tue
+            - wed
+            - thu
+            - fri
+            - sat
+            - sun
+    after_time:
+      name: Only alert after
+      description: >-
+        Stops an alert for a later train once you have left. For example, set
+        this and the next field around your usual morning.
+      default: "00:00:00"
+      selector:
+        time:
+    before_time:
+      name: Only alert before
+      default: "23:59:59"
+      selector:
+        time:
+    disable_after:
+      name: Turn this automation off afterwards
+      description: >-
+        For a one-off train: switch this automation off once it has alerted.
+      default: false
+      selector:
+        boolean:
+    notify_device:
+      name: Phone to notify
+      description: >-
+        Pick the phone running the Home Assistant app. The title and message
+        are filled in for you. Leave empty to show a Home Assistant
+        notification instead.
+      default: ""
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    notify_service:
+      name: Other notify service (optional)
+      description: >-
+        Advanced. To use something other than the app, for example
+        `notify.telegram`, enter the notify service here. Can be used as well
+        as the phone.
+      default: ""
+      selector:
+        text:
+    notify_action:
+      name: Additional actions (optional)
+      description: >-
+        Advanced. Extra actions to run when an alert is sent, for example a
+        speaker announcement. The variables `title` and `message` are available
+        to your templates.
+      default: []
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  leave_by_sensor: !input leave_by_sensor
+  minutes_before: !input minutes_before
+
+variables:
+  notify_device: !input notify_device
+  notify_service: !input notify_service
+  leave_by_sensor: !input leave_by_sensor
+  disable_after: !input disable_after
+
+# "now()" in a template trigger re-evaluates every minute. The sensor's state
+# is a full timestamp, so there is no midnight wrap to worry about. It only
+# fires as the leave-by time comes within range, never for one already past.
+triggers:
+  - trigger: template
+    value_template: >-
+      {% if has_value(leave_by_sensor) %}
+        {% set mins = ((states(leave_by_sensor) | as_datetime) - now()).total_seconds() / 60 %}
+        {{ 0 < mins <= (minutes_before | float(0)) }}
+      {% else %}
+        false
+      {% endif %}
+
+conditions:
+  - condition: time
+    weekday: !input active_days
+    after: !input after_time
+    before: !input before_time
+
+actions:
+  - variables:
+      attrs: "{{ states[leave_by_sensor].attributes }}"
+      leave_in: >-
+        {{ (((states(leave_by_sensor) | as_datetime) - now()).total_seconds() / 60) | round(0) | int }}
+      departure: "{{ attrs.get('departure_time') }}"
+      platform: "{{ attrs.get('platform') or 'to be announced' }}"
+      delay: "{{ attrs.get('delay_minutes') | int(0) }}"
+      commute: >-
+        {{ device_attr(leave_by_sensor, 'name_by_user') or device_attr(leave_by_sensor, 'name') or 'Your commute' }}
+      title: "{{ commute }}: time to leave"
+      message: >-
+        {% if delay | int > 0 -%}
+        The {{ attrs.get('scheduled_departure') }} train is {{ delay }} min late
+        and now leaves at {{ departure }} (platform {{ platform }}).
+        {%- else -%}
+        The {{ departure }} train leaves from platform {{ platform }}.
+        {%- endif %}
+        Leave in {{ leave_in }} min.
+  - alias: Notify the phone
+    if: "{{ notify_device != '' }}"
+    then:
+      - action: "notify.mobile_app_{{ device_attr(notify_device, 'name') | slugify }}"
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+  - alias: Send to the notify service
+    if: "{{ notify_service | trim != '' }}"
+    then:
+      - action: "{{ notify_service }}"
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+  - alias: Show a Home Assistant notification
+    if: "{{ notify_device == '' and notify_service | trim == '' }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+  - alias: Run additional actions
+    sequence: !input notify_action
+  - alias: Turn this automation off (one-off train)
+    if: "{{ disable_after }}"
+    then:
+      - action: automation.turn_off
+        target:
+          entity_id: "{{ this.entity_id }}"
+        data:
+          stop_actions: false

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime, timedelta
 import json
 import logging
 from typing import Any
@@ -12,10 +14,15 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import (
+    async_track_point_in_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_AVG_DELAY_7D,
@@ -75,9 +82,17 @@ from .const import (
     ATTR_TOTAL_SERVICES,
     ATTR_WORST_DAY,
     CONF_COMMUTE_NAME,
+    CONF_LEAVE_BUFFER,
+    CONF_LEAVE_BY_ENABLED,
     CONF_NUM_SERVICES,
+    CONF_TRAVEL_TIME_ENTITY,
+    CONF_WALK_TIME,
+    DEFAULT_LEAVE_BUFFER,
+    DEFAULT_WALK_TIME,
     DELAY_REPAY_MAX_ATTRIBUTE_CLAIMS,
     DOMAIN,
+    FAVOURITE_STATE_SCHEDULED,
+    FAVOURITE_STATE_UPCOMING,
     FAVOURITE_STATES,
     STATUS_CONNECTION_DELAYED,
     STATUS_CONNECTION_MISSED,
@@ -88,11 +103,19 @@ from .const import (
     STATUS_MINOR_DELAYS,
     STATUS_NORMAL,
     STATUS_SEVERE_DISRUPTION,
+    TRAVEL_SOURCE_FIXED,
+    TRAVEL_SOURCE_LIVE,
 )
 from .coordinator import NationalRailDataUpdateCoordinator, build_route_id
 from .delay_repay.models import ClaimStatus
 from .delay_repay.services import claim_to_dict
 from .favourites import favourite_slug
+from .leave_by import (
+    LeaveBy,
+    compute_leave_by,
+    leave_by_attributes,
+    travel_minutes_from_state,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -214,6 +237,15 @@ async def async_setup_entry(
     # Favourite trains (first leg only), one sensor per favourite time
     for departure in coordinator.favourite_trains:
         entities.append(FavouriteTrainSensor(coordinator, entry, departure))
+
+    # Leave-by timestamps (opt-in): first leg only, as that is the leg you
+    # leave home for
+    if config.get(CONF_LEAVE_BY_ENABLED, False):
+        entities.append(NextLeaveBySensor(coordinator, entry))
+        for train_number in range(1, num_trains + 1):
+            entities.append(TrainLeaveBySensor(coordinator, entry, train_number))
+        for departure in coordinator.favourite_trains:
+            entities.append(FavouriteLeaveBySensor(coordinator, entry, departure))
 
     # Historical performance sensors
     entities.append(HistoricalReliabilitySensor(coordinator, entry))
@@ -1346,6 +1378,262 @@ class FavouriteTrainSensor(NationalRailCommuteEntity, SensorEntity):
         attrs = {k: v for k, v in favourite.items() if k != "state"}
         attrs["last_updated"] = self.coordinator.data.get("last_updated")
         return attrs
+
+
+class LeaveBySensor(NationalRailCommuteEntity, SensorEntity):
+    """Base for the "leave by" timestamp sensors.
+
+    The state is the latest moment to leave and still catch a train, so a
+    time trigger with an offset ("5 minutes before") is a single automation
+    trigger. It follows the train's expected departure, and, when a
+    travel-time sensor is configured, that sensor's live value.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clock-start"
+
+    def __init__(
+        self,
+        coordinator: NationalRailDataUpdateCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize the sensor.
+
+        Args:
+            coordinator: Data coordinator
+            entry: Config entry
+        """
+        super().__init__(coordinator, entry)
+        config = {**entry.data, **entry.options}
+        self._fixed_minutes = int(config.get(CONF_WALK_TIME, DEFAULT_WALK_TIME))
+        self._buffer_minutes = int(config.get(CONF_LEAVE_BUFFER, DEFAULT_LEAVE_BUFFER))
+        self._travel_entity: str | None = config.get(CONF_TRAVEL_TIME_ENTITY) or None
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the travel-time sensor between rail updates."""
+        await super().async_added_to_hass()
+        if self._travel_entity:
+            self.async_on_remove(
+                async_track_state_change_event(
+                    self.hass, [self._travel_entity], self._travel_time_changed
+                )
+            )
+
+    @callback
+    def _travel_time_changed(self, event: Event) -> None:
+        """Re-time when the travel-time sensor changes."""
+        self._on_input_changed()
+        self.async_write_ha_state()
+
+    def _handle_coordinator_update(self) -> None:
+        """Re-time on new rail data."""
+        self._on_input_changed()
+        super()._handle_coordinator_update()
+
+    def _on_input_changed(self) -> None:
+        """Hook for subclasses that need to react to a changed input."""
+
+    def _live_minutes(self) -> float | None:
+        """Return the travel-time sensor's value in minutes, if usable."""
+        if not self._travel_entity:
+            return None
+        return travel_minutes_from_state(self.hass.states.get(self._travel_entity))
+
+    def _first_leg_services(self) -> list[dict[str, Any]]:
+        """Return the services leaving the origin (the first leg)."""
+        data = self.coordinator.data
+        if not data:
+            return []
+        if self.coordinator.is_multi_leg:
+            legs = data.get("legs", [])
+            return legs[0].get("services", []) if legs else []
+        return data.get("services", [])
+
+    def _leave_by_for(self, now: datetime, service: dict[str, Any]) -> LeaveBy | None:
+        """Work out the leave-by time for one board entry."""
+        if service.get("is_cancelled"):
+            return None
+        return compute_leave_by(
+            now,
+            service.get("scheduled_departure"),
+            service.get("expected_departure"),
+            fixed_minutes=self._fixed_minutes,
+            buffer_minutes=self._buffer_minutes,
+            live_minutes=self._live_minutes(),
+        )
+
+    def _current(self, now: datetime) -> tuple[LeaveBy, dict[str, Any]] | None:
+        """Return this sensor's leave-by result and its board entry."""
+        raise NotImplementedError
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the moment to leave, or None when there is no train."""
+        current = self._current(dt_util.now())
+        return current[0].leave_by if current else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return why the time is what it is."""
+        now = dt_util.now()
+        current = self._current(now)
+        if current is None:
+            live = self._live_minutes()
+            return {
+                "travel_minutes": self._fixed_minutes if live is None else live,
+                "travel_time_source": (
+                    TRAVEL_SOURCE_FIXED if live is None else TRAVEL_SOURCE_LIVE
+                ),
+                "buffer_minutes": self._buffer_minutes,
+            }
+        result, service = current
+        return leave_by_attributes(result, now, service)
+
+
+class TrainLeaveBySensor(LeaveBySensor):
+    """Leave-by time for the train in one position on the board."""
+
+    def __init__(
+        self,
+        coordinator: NationalRailDataUpdateCoordinator,
+        entry: ConfigEntry,
+        train_number: int,
+    ) -> None:
+        """Initialize the sensor.
+
+        Args:
+            coordinator: Data coordinator
+            entry: Config entry
+            train_number: Position in the departure list (1 = next train)
+        """
+        super().__init__(coordinator, entry)
+        self._train_number = train_number
+        self._attr_name = f"Train {train_number} Leave By"
+        self._attr_unique_id = f"{entry.entry_id}_train_{train_number}_leave_by"
+
+    def _current(self, now: datetime) -> tuple[LeaveBy, dict[str, Any]] | None:
+        services = self._first_leg_services()
+        if len(services) < self._train_number:
+            return None
+        service = services[self._train_number - 1]
+        result = self._leave_by_for(now, service)
+        return (result, service) if result else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return why the time is what it is."""
+        attrs = super().extra_state_attributes
+        attrs["train_number"] = self._train_number
+        return attrs
+
+
+class NextLeaveBySensor(LeaveBySensor):
+    """Leave-by time for the first train that can still be caught.
+
+    Skips cancelled trains and trains whose leave-by time has already passed,
+    moving on to the next one the moment that happens.
+    """
+
+    def __init__(
+        self,
+        coordinator: NationalRailDataUpdateCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry)
+        self._attr_name = "Next Leave By"
+        self._attr_unique_id = f"{entry.entry_id}_next_leave_by"
+        self._cancel_rollover: Callable[[], None] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Start the timer that moves on to the following train."""
+        await super().async_added_to_hass()
+        self._schedule_rollover()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop the timer."""
+        self._stop_rollover()
+        await super().async_will_remove_from_hass()
+
+    def _stop_rollover(self) -> None:
+        if self._cancel_rollover is not None:
+            self._cancel_rollover()
+            self._cancel_rollover = None
+
+    def _schedule_rollover(self) -> None:
+        """Wake just after the current leave-by time passes."""
+        self._stop_rollover()
+        current = self._current(dt_util.now())
+        if current is not None:
+            self._cancel_rollover = async_track_point_in_time(
+                self.hass, self._rollover, current[0].leave_by + timedelta(seconds=1)
+            )
+
+    @callback
+    def _rollover(self, _now: datetime) -> None:
+        self._cancel_rollover = None
+        self._schedule_rollover()
+        self.async_write_ha_state()
+
+    def _on_input_changed(self) -> None:
+        self._schedule_rollover()
+
+    def _current(self, now: datetime) -> tuple[LeaveBy, dict[str, Any]] | None:
+        for position, service in enumerate(self._first_leg_services(), start=1):
+            result = self._leave_by_for(now, service)
+            if result is not None and result.leave_by >= now:
+                return result, {**service, "train_number": position}
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return why the time is what it is, and which train it is for."""
+        attrs = super().extra_state_attributes
+        current = self._current(dt_util.now())
+        if current is not None:
+            attrs["train_number"] = current[1]["train_number"]
+        return attrs
+
+
+class FavouriteLeaveBySensor(LeaveBySensor):
+    """Leave-by time for one favourite daily departure."""
+
+    def __init__(
+        self,
+        coordinator: NationalRailDataUpdateCoordinator,
+        entry: ConfigEntry,
+        departure: str,
+    ) -> None:
+        """Initialize the sensor.
+
+        Args:
+            coordinator: Data coordinator
+            entry: Config entry
+            departure: Favourite scheduled departure time, HH:MM
+        """
+        super().__init__(coordinator, entry)
+        self._departure = departure
+        self._attr_name = f"Favourite {departure} Leave By"
+        self._attr_unique_id = (
+            f"{entry.entry_id}_favourite_{favourite_slug(departure)}_leave_by"
+        )
+
+    def _current(self, now: datetime) -> tuple[LeaveBy, dict[str, Any]] | None:
+        if not self.coordinator.data:
+            return None
+        for favourite in self.coordinator.data.get("favourite_trains", []):
+            if favourite.get("scheduled_departure") != self._departure:
+                continue
+            # Only a train still to come has a time to leave for; one that is
+            # cancelled, departed or not running today has none
+            if favourite.get("state") not in (
+                FAVOURITE_STATE_UPCOMING,
+                FAVOURITE_STATE_SCHEDULED,
+            ):
+                return None
+            result = self._leave_by_for(now, favourite)
+            return (result, favourite) if result else None
+        return None
 
 
 class HistoricalReliabilitySensor(NationalRailCommuteEntity, SensorEntity):

@@ -15,6 +15,7 @@ A custom Home Assistant integration that tracks regular commutes using National 
 - **Multi-Route Support**: Configure multiple commutes (e.g., morning and evening journeys)
 - **Multi-Leg Journeys**: Track commutes with one or more interchanges, with per-leg sensors and per-connection status (Connection OK, Tight Connection, Delayed Connection, Missed Connection)
 - **All Departures Mode**: Optionally track all departures from an origin station with no fixed destination
+- **Leave By Sensors** (opt-in): Timestamp sensors for the latest moment to leave home and still catch each train, with an optional live travel-time sensor
 - **Historical Performance Tracking**: Persistent daily statistics with rolling 7-day and 30-day on-time percentages and average delays
 - **UI Configuration**: Easy setup through Home Assistant's config flow interface
 - **HACS Compatible**: Simple installation via Home Assistant Community Store
@@ -191,6 +192,54 @@ Departed results reset on the first update of each new day. Removing a time from
 **Multi-leg commutes:** favourites apply to the first leg only.
 
 Pair it with the `my-rail-commute-favourites-card` in the [Lovelace card](https://github.com/adamf83/lovelace-my-rail-commute-card) to show them on a dashboard.
+
+### 10. Leave By Sensors (opt-in)
+
+The latest moment you can leave home and still catch a train: **departure − travel time − buffer**. Each one is a **timestamp** sensor, so "tell me 5 minutes before I have to leave" is a single trigger. They follow delays, and a cancelled train has no leave-by time. Turn them on in **Configure** → **Leave by**, then set:
+
+- **Walking or travel time to the station**: the fixed time, in minutes.
+- **Safety buffer**: extra minutes on top.
+- **Live travel time sensor** (optional): a sensor reporting your journey time, such as one from Waze, Google Maps or HERE. While it has a value it **replaces** the fixed time, and the leave-by time moves with traffic between rail updates. If it is unknown or unavailable, the fixed time is used.
+
+Sensors created:
+
+- **Next Leave By** (`sensor.{commute_name}_next_leave_by`): the first train you can still catch. It skips cancelled trains and moves on to the next train the moment a leave-by time passes.
+- **Train N Leave By** (`sensor.{commute_name}_train_n_leave_by`): the train in position N on the board, one per tracked train.
+- **Favourite HH:MM Leave By** (`sensor.{commute_name}_favourite_hh_mm_leave_by`): one for each [favourite train](#9-favourite-train-sensors-opt-in), so a specific train, such as your weekend one, always has its own sensor. It has a value while the train is still to come, even before it appears on the live board (the timetable time is used), and none once it has left or been cancelled.
+
+Attributes: `departure_time`, `scheduled_departure`, `delay_minutes`, `departure_confirmed` (false when the board says "Delayed" with no new time, so the scheduled time is used), `travel_minutes`, `travel_time_source` (`live` or `fixed`, so you can see which is in use), `buffer_minutes`, `minutes_until_leave`, `leave_by_passed`, `platform` and `service_id`.
+
+**Multi-leg commutes:** leave-by applies to the first leg only, since that is the leg you leave home for.
+
+Notify 5 minutes before you need to leave:
+
+```yaml
+automation:
+  - alias: "Leave for the 08:15"
+    triggers:
+      - trigger: time
+        at:
+          entity_id: sensor.morning_commute_favourite_08_15_leave_by
+          offset: "-00:05:00"
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          message: "Time to leave for the 08:15"
+```
+
+Or use the [Leave by alert blueprint](#automation-blueprints), which can also switch itself off after a one-off train.
+
+#### Choosing a travel-time sensor
+
+Any sensor whose state is a duration works (minutes by default; seconds and hours are converted). Home Assistant has three built-in integrations:
+
+| Integration | Needs an API key | Notes |
+|---|---|---|
+| [Waze Travel Time](https://www.home-assistant.io/integrations/waze_travel_time/) | See its page | Reports minutes. A good first choice. |
+| [Google Maps Travel Time](https://www.home-assistant.io/integrations/google_travel_time/) | Yes, with billing enabled | Traffic-aware by default. Check Google's free quota. |
+| [HERE Travel Time](https://www.home-assistant.io/integrations/here_travel_time/) | Yes (free allowance) | Creates two sensors: choose **Duration in traffic**, not plain **Duration**. |
+
+**Make it follow you (phone `device_tracker` as the origin):** when you set up the travel-time integration, use your phone's `device_tracker` (or your `person`) as the **origin** and the station as the **destination**. The origin is then wherever you are right now, so the same sensor gives home to station in the morning and work to station in the evening, with no second sensor. A fixed origin such as `zone.home` only suits a commute that always starts there. The origin updates when the travel-time integration polls (about every 5 minutes), so it may lag briefly just after you move.
 
 ### Operator filter (opt-in)
 
@@ -377,6 +426,7 @@ All three delay thresholds are fully customizable. Validation ensures the hierar
 4. Pick a section from the menu, adjust it, and you come back to the menu:
    - **Trains to watch**: favourite trains, train operators to show (see [Operator filter](#operator-filter-opt-in)), number of services, time window, and for multi-leg journeys the minimum connection time
    - **Disruption alerts**: severe, major and minor delay thresholds, departed train grace period, night-time updates
+   - **Leave by**: the on/off switch for the [Leave By sensors](#10-leave-by-sensors-opt-in). Turning it on opens a page for walking or travel time, buffer and an optional live travel-time sensor; turning it off keeps your saved details
    - **Delay Repay**: the on/off switch. Turning it on opens the Delay Repay details page; turning it off keeps your saved details
 5. Choose **Save and close**. Nothing is stored until you do, and closing the dialog discards your edits.
 
@@ -425,7 +475,8 @@ Ready-made [automation blueprints](https://www.home-assistant.io/docs/automation
 |---|---|---|---|
 | [Status change alert](blueprints/automation/my_rail_commute/commute_status_change.yaml) | Notifies when the commute status worsens (and optionally recovers). | Commute **Status** sensor | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fcommute_status_change.yaml) |
 | [Pre-departure reminder](blueprints/automation/my_rail_commute/pre_departure_reminder.yaml) | Reminds you N minutes before your next train leaves, following delays; skips cancelled trains. | **Next Train** sensor | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fpre_departure_reminder.yaml) |
-| [Time to leave](blueprints/automation/my_rail_commute/time_to_leave.yaml) | Tells you when to leave home: departure minus travel time minus a buffer. Optional "only when home" check. | **Next Train** sensor | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Ftime_to_leave.yaml) |
+| [Time to leave](blueprints/automation/my_rail_commute/time_to_leave.yaml) | Tells you when to leave home for the next train: departure minus a fixed travel time minus a buffer. Optional "only when home" check. For a specific train or live travel time, use *Leave by alert*. | **Next Train** sensor | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Ftime_to_leave.yaml) |
+| [Leave by alert](blueprints/automation/my_rail_commute/leave_by_alert.yaml) | Alerts a set number of minutes before the leave-by time of a train you choose, for example one favourite train. Can switch itself off after alerting, for a one-off journey. | A **Leave By** sensor (needs [Leave By sensors](#10-leave-by-sensors-opt-in)) | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fleave_by_alert.yaml) |
 | [Disruption alert](blueprints/automation/my_rail_commute/disruption_alert.yaml) | Notifies with the reasons when disruption starts (and optionally when it clears). | **Has Disruption** binary sensor | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fdisruption_alert.yaml) |
 | [Platform change alert](blueprints/automation/my_rail_commute/platform_change_alert.yaml) | Notifies when the platform of an upcoming train changes. | **Next Train** / **Train N** sensors | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fplatform_change_alert.yaml) |
 | [Connection alert](blueprints/automation/my_rail_commute/connection_alert.yaml) | Multi-leg journeys: warns about tight, delayed or missed connections and the train you would now catch. | **Connection N Status** sensors | [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fadamf83%2Fmy-rail-commute%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fmy_rail_commute%2Fconnection_alert.yaml) |

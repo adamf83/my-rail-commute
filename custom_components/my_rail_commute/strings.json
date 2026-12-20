@@ -112,6 +112,7 @@
         "menu_options": {
           "trains": "Trains to watch",
           "disruption": "Disruption alerts",
+          "leave_by": "Leave by",
           "delay_repay": "Delay Repay",
           "save": "Save and close"
         }
@@ -165,6 +166,27 @@
           "delay_repay_operators": "Optional. Operators whose scheme differs, e.g. 'Southern = 30,60,120'. Add a claim link after a '|' if you want one stored with the journey. Lines starting with # are ignored.",
           "arrival_api_key": "Needed to confirm the actual arrival time of late trains. This is a separate Rail Data Marketplace product from the departure board: subscribe to 'Live Arrival Board' (free) and paste its key. Without it, journeys stay marked as estimated.",
           "service_details_api_key": "Lets the integration read a train's actual arrival from its service details. Also a separate Rail Data Marketplace product ('Service Details'). Only asked for once; other commutes reuse it."
+        }
+      },
+      "leave_by": {
+        "title": "Leave By",
+        "description": "Turn this on to add sensors that give the latest time to leave home and still catch each train. Turning it off keeps your saved details for later.",
+        "data": {
+          "leave_by_enabled": "Add Leave By sensors"
+        }
+      },
+      "leave_by_details": {
+        "title": "Leave By Details",
+        "description": "Leave by = train departure - travel time - buffer. It follows delays, and a cancelled train has no leave-by time. Changes are kept until you choose Save on the menu.",
+        "data": {
+          "walk_time": "Walking or travel time to the station (minutes)",
+          "leave_buffer": "Safety buffer (minutes)",
+          "travel_time_entity": "Live travel time sensor (optional)"
+        },
+        "data_description": {
+          "walk_time": "Used when no live travel time sensor is set, or while that sensor has no value.",
+          "leave_buffer": "Extra minutes to allow on top of the travel time.",
+          "travel_time_entity": "Optional. A sensor reporting your journey time to the station, for example from Waze, Google Maps or HERE travel time. When it has a value it replaces the fixed time above. Point its origin at your phone's device tracker so it follows where you are."
         }
       }
     },
