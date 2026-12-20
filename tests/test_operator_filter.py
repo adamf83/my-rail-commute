@@ -214,7 +214,6 @@ async def test_options_flow_offers_and_saves_operator_filter(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input={CONF_OPERATOR_FILTER: ["GW", "SW"]}
     )
-    result = await open_options_page(hass, result["flow_id"], "save")
 
     assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_OPERATOR_FILTER] == ["GW", "SW"]

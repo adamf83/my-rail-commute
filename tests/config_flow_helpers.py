@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant import data_entry_flow
 from homeassistant.core import HomeAssistant
 
 from custom_components.my_rail_commute.const import (
@@ -91,46 +92,62 @@ async def open_options_page(hass: HomeAssistant, flow_id: str, page: str) -> dic
 async def submit_options(
     hass: HomeAssistant, flow_id: str, user_input: dict[str, Any]
 ) -> dict[str, Any]:
-    """Fill in the options pages for the fields given, then Save.
+    """Fill in the options pages for the fields given.
 
     ``user_input`` may mix fields from every page, as the old single form did.
-    A page is only visited when it has fields. Returns the page's form (with its
-    errors) if one is rejected, otherwise the result of Save.
+    Each page saves and closes the flow, so pages after the first are submitted
+    in fresh flows on the same entry. Returns the page's form (with its errors)
+    if one is rejected, otherwise the result of the last page's save.
     """
     user_input = dict(user_input)
+    entry_id = hass.config_entries.options.async_get(flow_id)["handler"]
     toggle = user_input.pop(CONF_DELAY_REPAY_ENABLED, None)
-    pages = {
-        "trains": {k: user_input.pop(k) for k in TRAINS_KEYS & user_input.keys()},
-        "disruption": {
-            k: user_input.pop(k) for k in DISRUPTION_KEYS & user_input.keys()
-        },
-    }
+    pages: list[tuple[str, list[dict[str, Any]]]] = [
+        (
+            "trains",
+            [{k: user_input.pop(k) for k in TRAINS_KEYS & user_input.keys()}],
+        ),
+        (
+            "disruption",
+            [{k: user_input.pop(k) for k in DISRUPTION_KEYS & user_input.keys()}],
+        ),
+    ]
     details = {
         k: user_input.pop(k) for k in DELAY_REPAY_DETAIL_KEYS & user_input.keys()
     }
     assert not user_input, f"unrouted options fields: {sorted(user_input)}"
-
-    for page, fields in pages.items():
-        if not fields:
-            continue
-        result = await open_options_page(hass, flow_id, page)
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], user_input=fields
-        )
-        if result["step_id"] != "init":
-            return result
-
     if toggle is not None:
-        result = await open_options_page(hass, flow_id, "delay_repay")
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], user_input={CONF_DELAY_REPAY_ENABLED: toggle}
-        )
-        if toggle:
-            result = await hass.config_entries.options.async_configure(
-                result["flow_id"], user_input=details
+        pages.append(
+            (
+                "delay_repay",
+                [{CONF_DELAY_REPAY_ENABLED: toggle}] + ([details] if toggle else []),
             )
-        if result["step_id"] != "init":
+        )
+
+    result: dict[str, Any] | None = None
+    first = True
+    for page, submissions in pages:
+        if not submissions[0]:
+            continue
+        if first:
+            first = False
+        else:
+            flow_id = (await hass.config_entries.options.async_init(entry_id))[
+                "flow_id"
+            ]
+        result = await open_options_page(hass, flow_id, page)
+        for fields in submissions:
+            result = await hass.config_entries.options.async_configure(
+                result["flow_id"], user_input=fields
+            )
+        if result["type"] != data_entry_flow.FlowResultType.CREATE_ENTRY:
             return result
 
-    result = await open_options_page(hass, flow_id, "save")
+    if result is None:
+        result = await hass.config_entries.options.async_configure(
+            flow_id, user_input={"next_step_id": "trains"}
+        )
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], user_input={}
+        )
     return result

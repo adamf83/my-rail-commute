@@ -462,8 +462,7 @@ async def test_options_flow_leave_by(hass: HomeAssistant, mock_config_entry) -> 
             CONF_TRAVEL_TIME_ENTITY: "sensor.drive",
         },
     )
-    assert result["type"] == data_entry_flow.FlowResultType.MENU
-    result = await open_options_page(hass, flow_id, "save")
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_LEAVE_BY_ENABLED] is True
     assert result["data"][CONF_WALK_TIME] == 12
     assert result["data"][CONF_LEAVE_BUFFER] == 3
@@ -484,8 +483,9 @@ async def test_options_flow_can_clear_travel_sensor_and_keeps_details_when_off(
     # Clearing the optional sensor sticks
     await open_options_page(hass, flow_id, "leave_by")
     await _configure(hass, flow_id, {CONF_LEAVE_BY_ENABLED: True})
-    await _configure(hass, flow_id, {CONF_WALK_TIME: 10, CONF_LEAVE_BUFFER: 5})
-    result = await open_options_page(hass, flow_id, "save")
+    result = await _configure(
+        hass, flow_id, {CONF_WALK_TIME: 10, CONF_LEAVE_BUFFER: 5}
+    )
     assert result["data"][CONF_TRAVEL_TIME_ENTITY] == ""
 
     # Switching off keeps the stored numbers for later
@@ -493,7 +493,6 @@ async def test_options_flow_can_clear_travel_sensor_and_keeps_details_when_off(
     flow_id = result["flow_id"]
     await open_options_page(hass, flow_id, "leave_by")
     result = await _configure(hass, flow_id, {CONF_LEAVE_BY_ENABLED: False})
-    assert result["type"] == data_entry_flow.FlowResultType.MENU
-    result = await open_options_page(hass, flow_id, "save")
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_LEAVE_BY_ENABLED] is False
     assert result["data"][CONF_WALK_TIME] == 10

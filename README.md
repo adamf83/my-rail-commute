@@ -423,12 +423,11 @@ All three delay thresholds are fully customizable. Validation ensures the hierar
 1. Go to **Settings** → **Devices & Services**
 2. Find your My Rail Commute integration
 3. Click **Configure**
-4. Pick a section from the menu, adjust it, and you come back to the menu:
+4. Pick a section from the menu and adjust it. Submitting a section saves it and closes the dialog (reopen **Configure** to edit another):
    - **Trains to watch**: favourite trains, train operators to show (see [Operator filter](#operator-filter-opt-in)), number of services, time window, and for multi-leg journeys the minimum connection time
    - **Disruption alerts**: severe, major and minor delay thresholds, departed train grace period, night-time updates
    - **Leave by**: the on/off switch for the [Leave By sensors](#10-leave-by-sensors-opt-in). Turning it on opens a page for walking or travel time, buffer and an optional live travel-time sensor; turning it off keeps your saved details
    - **Delay Repay**: the on/off switch. Turning it on opens the Delay Repay details page; turning it off keeps your saved details
-5. Choose **Save and close**. Nothing is stored until you do, and closing the dialog discards your edits.
 
 **Note**: When you update your configuration, any old threshold settings will automatically migrate to the new format.
 

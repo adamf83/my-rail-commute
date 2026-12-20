@@ -108,18 +108,17 @@
     "step": {
       "init": {
         "title": "Update Commute Settings",
-        "description": "Choose a section to edit. Nothing is saved until you choose Save.",
+        "description": "Choose a section to edit. Submitting a section saves it.",
         "menu_options": {
           "trains": "Trains to watch",
           "disruption": "Disruption alerts",
           "leave_by": "Leave by",
-          "delay_repay": "Delay Repay",
-          "save": "Save and close"
+          "delay_repay": "Delay Repay"
         }
       },
       "trains": {
         "title": "Trains to Watch",
-        "description": "Choose which trains to follow. Changes are kept until you choose Save on the menu.",
+        "description": "Choose which trains to follow. Submitting saves your changes.",
         "data": {
           "favourite_trains": "Favourite trains (departure times, comma separated)",
           "operator_filter": "Train operators to show",
@@ -177,7 +176,7 @@
       },
       "leave_by_details": {
         "title": "Leave By Details",
-        "description": "Leave by = train departure - travel time - buffer. It follows delays, and a cancelled train has no leave-by time. Changes are kept until you choose Save on the menu.",
+        "description": "Leave by = train departure - travel time - buffer. It follows delays, and a cancelled train has no leave-by time. Submitting saves your changes.",
         "data": {
           "walk_time": "Walking or travel time to the station (minutes)",
           "leave_buffer": "Safety buffer (minutes)",

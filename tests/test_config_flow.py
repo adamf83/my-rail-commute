@@ -935,7 +935,6 @@ class TestOptionsFlow:
             "disruption",
             "leave_by",
             "delay_repay",
-            "save",
         ]
 
     async def test_options_flow_update(self, hass: HomeAssistant, mock_config_entry):
@@ -1002,7 +1001,6 @@ class TestOptionsFlow:
                     CONF_SERVICE_DETAILS_API_KEY: "details-key",
                 },
             )
-        result = await open_options_page(hass, result["flow_id"], "save")
         arrival.assert_awaited_once_with(hass, "arrival-key")
         assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
         assert result["data"][CONF_ARRIVAL_API_KEY] == "arrival-key"
