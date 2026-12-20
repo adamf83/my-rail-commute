@@ -1146,8 +1146,9 @@ class NationalRailCommuteConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
     """Handle options flow for My Rail Commute.
 
-    The flow is a menu of pages. Each page edits an in-memory draft and returns
-    to the menu; nothing is stored (and the entry is not reloaded) until Save.
+    The flow is a menu of pages. Submitting a page stores its changes and closes
+    the flow (reloading the entry). The two-page toggles (Leave by, Delay Repay)
+    hold the toggle in a draft until their details page is submitted.
     """
 
     def __init__(self) -> None:
@@ -1175,13 +1176,19 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
             or ""
         )
 
+    def _save(self, changes: dict[str, Any]) -> FlowResult:
+        """Store the pending draft plus this page's changes and close the flow."""
+        return self.async_create_entry(
+            title="", data={**self.config_entry.options, **self._draft, **changes}
+        )
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Show the menu of settings pages."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["trains", "disruption", "leave_by", "delay_repay", "save"],
+            menu_options=["trains", "disruption", "leave_by", "delay_repay"],
         )
 
     async def async_step_trains(
@@ -1193,8 +1200,7 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             errors.update(_validate_favourites(user_input))
             if not errors:
-                self._draft.update(user_input)
-                return await self.async_step_init()
+                return self._save(user_input)
 
         selected_operators = clean_operator_filter(self._get(CONF_OPERATOR_FILTER))
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
@@ -1242,8 +1248,7 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             errors.update(_validate_thresholds(user_input))
             if not errors:
-                self._draft.update(user_input)
-                return await self.async_step_init()
+                return self._save(user_input)
 
         data = self.config_entry.data
 
@@ -1267,11 +1272,11 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
         """Toggle the leave-by sensors; their details open only when on."""
         if user_input is not None:
             enabled = bool(user_input.get(CONF_LEAVE_BY_ENABLED, False))
-            self._draft[CONF_LEAVE_BY_ENABLED] = enabled
             if enabled:
+                self._draft[CONF_LEAVE_BY_ENABLED] = True
                 return await self.async_step_leave_by_details()
             # Switching off keeps the stored details for when it is turned back on
-            return await self.async_step_init()
+            return self._save({CONF_LEAVE_BY_ENABLED: False})
 
         return self.async_show_form(
             step_id="leave_by",
@@ -1294,8 +1299,7 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
             # An emptied selector is simply absent from the input; store that
             # as "none" so it overrides a previously saved sensor
             data[CONF_TRAVEL_TIME_ENTITY] = data.get(CONF_TRAVEL_TIME_ENTITY) or ""
-            self._draft.update(data)
-            return await self.async_step_init()
+            return self._save(data)
 
         travel_key = vol.Optional(CONF_TRAVEL_TIME_ENTITY)
         current_entity = self._get(CONF_TRAVEL_TIME_ENTITY)
@@ -1331,11 +1335,11 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
         """Toggle Delay Repay; its details page opens only when it is on."""
         if user_input is not None:
             enabled = bool(user_input.get(CONF_DELAY_REPAY_ENABLED, False))
-            self._draft[CONF_DELAY_REPAY_ENABLED] = enabled
             if enabled:
+                self._draft[CONF_DELAY_REPAY_ENABLED] = True
                 return await self.async_step_delay_repay_details()
             # Switching off keeps the stored details for when it is turned back on
-            return await self.async_step_init()
+            return self._save({CONF_DELAY_REPAY_ENABLED: False})
 
         return self.async_show_form(
             step_id="delay_repay",
@@ -1379,8 +1383,7 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
                 for conf_key in (CONF_ARRIVAL_API_KEY, CONF_SERVICE_DETAILS_API_KEY):
                     if conf_key in data:
                         data[conf_key] = (data[conf_key] or "").strip()
-                self._draft.update(data)
-                return await self.async_step_init()
+                return self._save(data)
 
         schema = _delay_repay_details_schema(self._get)
         for conf_key in (CONF_ARRIVAL_API_KEY, CONF_SERVICE_DETAILS_API_KEY):
@@ -1392,12 +1395,4 @@ class NationalRailCommuteOptionsFlow(config_entries.OptionsFlow):
             step_id="delay_repay_details",
             data_schema=vol.Schema(schema),
             errors=errors,
-        )
-
-    async def async_step_save(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        """Store everything edited on the pages above in one go."""
-        return self.async_create_entry(
-            title="", data={**self.config_entry.options, **self._draft}
         )

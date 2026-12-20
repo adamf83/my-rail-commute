@@ -1,4 +1,4 @@
-"""Tests for the grouped setup pages and the options menu with a final Save."""
+"""Tests for the grouped setup pages and the options menu, where submitting a page saves it."""
 
 from __future__ import annotations
 
@@ -31,40 +31,23 @@ async def _configure(hass: HomeAssistant, flow_id: str, user_input: dict):
     )
 
 
-async def test_nothing_is_stored_until_save(
+async def test_submitting_a_page_saves_it(
     hass: HomeAssistant, mock_config_entry
 ) -> None:
-    """Edits to a page stay in the draft; the entry only changes on Save."""
-    flow_id = await _start(hass, mock_config_entry)
-
-    result = await open_options_page(hass, flow_id, "trains")
-    result = await _configure(hass, flow_id, {CONF_TIME_WINDOW: 90})
-    assert result["type"] == data_entry_flow.FlowResultType.MENU
-    assert CONF_TIME_WINDOW not in mock_config_entry.options
-
-    result = await open_options_page(hass, flow_id, "save")
-    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
-    assert result["data"][CONF_TIME_WINDOW] == 90
-
-
-async def test_pages_show_unsaved_edits_when_reopened(
-    hass: HomeAssistant, mock_config_entry
-) -> None:
-    """A page reopened before Save defaults to what was just entered."""
+    """Submitting a page stores its fields and ends the flow."""
     flow_id = await _start(hass, mock_config_entry)
 
     await open_options_page(hass, flow_id, "trains")
-    await _configure(hass, flow_id, {CONF_TIME_WINDOW: 90})
-    result = await open_options_page(hass, flow_id, "trains")
+    result = await _configure(hass, flow_id, {CONF_TIME_WINDOW: 90})
 
-    defaults = {str(k): k.default() for k in result["data_schema"].schema}
-    assert defaults[CONF_TIME_WINDOW] == 90
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_TIME_WINDOW] == 90
 
 
 async def test_save_keeps_options_from_other_pages(
     hass: HomeAssistant, mock_config_entry
 ) -> None:
-    """Saving merges the draft over the stored options rather than replacing."""
+    """Saving merges over the stored options rather than replacing them."""
     mock_config_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         mock_config_entry, options={CONF_FAVOURITE_TRAINS: "07:42"}
@@ -73,8 +56,7 @@ async def test_save_keeps_options_from_other_pages(
     flow_id = result["flow_id"]
 
     await open_options_page(hass, flow_id, "disruption")
-    await _configure(hass, flow_id, {CONF_NIGHT_UPDATES: False})
-    result = await open_options_page(hass, flow_id, "save")
+    result = await _configure(hass, flow_id, {CONF_NIGHT_UPDATES: False})
 
     assert result["data"][CONF_FAVOURITE_TRAINS] == "07:42"
     assert result["data"][CONF_NIGHT_UPDATES] is False
@@ -119,7 +101,7 @@ async def test_bad_page_input_keeps_the_page_open(
 async def test_delay_repay_off_skips_details_and_keeps_stored_values(
     hass: HomeAssistant, mock_config_entry
 ) -> None:
-    """Switching Delay Repay off returns to the menu and keeps its details."""
+    """Switching Delay Repay off saves at once and keeps its details."""
     mock_config_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         mock_config_entry,
@@ -136,9 +118,7 @@ async def test_delay_repay_off_skips_details_and_keeps_stored_values(
     assert defaults[CONF_DELAY_REPAY_ENABLED] is True
 
     result = await _configure(hass, flow_id, {CONF_DELAY_REPAY_ENABLED: False})
-    assert result["type"] == data_entry_flow.FlowResultType.MENU
-
-    result = await open_options_page(hass, flow_id, "save")
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_DELAY_REPAY_ENABLED] is False
     assert result["data"][CONF_DELAY_REPAY_THRESHOLDS] == "30,60"
 
@@ -146,7 +126,7 @@ async def test_delay_repay_off_skips_details_and_keeps_stored_values(
 async def test_delay_repay_on_opens_details(
     hass: HomeAssistant, mock_config_entry
 ) -> None:
-    """Switching Delay Repay on opens the details page, then returns to the menu."""
+    """Switching Delay Repay on opens the details page, then saves."""
     flow_id = await _start(hass, mock_config_entry)
 
     await open_options_page(hass, flow_id, "delay_repay")
@@ -154,21 +134,19 @@ async def test_delay_repay_on_opens_details(
     assert result["step_id"] == "delay_repay_details"
 
     result = await _configure(hass, flow_id, {CONF_DELAY_REPAY_THRESHOLDS: "30,60"})
-    assert result["type"] == data_entry_flow.FlowResultType.MENU
-
-    result = await open_options_page(hass, flow_id, "save")
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_DELAY_REPAY_ENABLED] is True
     assert result["data"][CONF_DELAY_REPAY_THRESHOLDS] == "30,60"
 
 
-async def test_closing_without_save_discards_changes(
+async def test_closing_the_details_page_discards_the_toggle(
     hass: HomeAssistant, mock_config_entry
 ) -> None:
-    """Abandoning the flow leaves the entry's options untouched."""
+    """Turning a feature on is only stored once its details page is submitted."""
     flow_id = await _start(hass, mock_config_entry)
 
-    await open_options_page(hass, flow_id, "trains")
-    await _configure(hass, flow_id, {CONF_TIME_WINDOW: 90})
+    await open_options_page(hass, flow_id, "delay_repay")
+    await _configure(hass, flow_id, {CONF_DELAY_REPAY_ENABLED: True})
     hass.config_entries.options.async_abort(flow_id)
 
     assert dict(mock_config_entry.options) == {}
