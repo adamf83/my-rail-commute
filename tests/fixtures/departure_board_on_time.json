@@ -11,6 +11,7 @@
           "std": "08:35",
           "etd": "On time",
           "platform": "3",
+          "length": 8,
           "operator": "Great Western Railway",
           "serviceID": "service123",
           "destination": [

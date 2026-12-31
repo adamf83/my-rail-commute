@@ -823,6 +823,15 @@ class NationalRailAPI:
             return (0, (int(hours) * 60 + int(minutes) - (reference or 0)) % 1440)
         return (1, 0)
 
+    @staticmethod
+    def _parse_coach_count(length: Any) -> int | None:
+        """Return the number of coaches, or None if unknown (missing or zero)."""
+        try:
+            coaches = int(length)
+        except (TypeError, ValueError):
+            return None
+        return coaches if coaches > 0 else None
+
     def _parse_service(
         self,
         service: dict[str, Any],
@@ -945,6 +954,11 @@ class NationalRailAPI:
                 "scheduled_departure": std,
                 "expected_departure": expected_departure or std,
                 "platform": display_platform,
+                "coach_count": (
+                    None
+                    if service_type == "bus"
+                    else self._parse_coach_count(service.get("length"))
+                ),
                 "operator": operator_name,
                 "operator_code": operator_code,
                 "service_id": service_id,
