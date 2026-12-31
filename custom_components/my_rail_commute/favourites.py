@@ -142,6 +142,7 @@ def build_favourite_states(
                 {
                     "expected_departure": service.get("expected_departure"),
                     "platform": service.get("platform"),
+                    "coach_count": service.get("coach_count"),
                     "operator": service.get("operator"),
                     "delay_minutes": service.get("delay_minutes", 0),
                     "is_cancelled": service.get("is_cancelled", False),

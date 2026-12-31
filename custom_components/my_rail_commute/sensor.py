@@ -36,6 +36,7 @@ from .const import (
     ATTR_CLAIM_WINDOW_DAYS,
     ATTR_CLAIMS,
     ATTR_CLAIMS_TRUNCATED,
+    ATTR_COACH_COUNT,
     ATTR_CONNECTIONS,
     ATTR_DAILY_BREAKDOWN,
     ATTR_DELAY_MINUTES,
@@ -161,6 +162,7 @@ def _build_all_trains_attribute(services: list[dict[str, Any]]) -> list[dict[str
             "scheduled_departure": service.get("scheduled_departure"),
             "expected_departure": service.get("expected_departure"),
             "platform": service.get("platform"),
+            ATTR_COACH_COUNT: service.get("coach_count"),
             "operator": service.get("operator"),
             "operator_code": service.get("operator_code"),
             "service_id": service.get("service_id"),
@@ -810,6 +812,7 @@ class TrainSensor(NationalRailCommuteEntity, SensorEntity):
             "previous_platform": self._changed_from_platform
             if self._platform_changed
             else None,
+            ATTR_COACH_COUNT: train.get("coach_count"),
             ATTR_OPERATOR: train.get("operator"),
             ATTR_OPERATOR_CODE: train.get("operator_code"),
             ATTR_SERVICE_ID: train.get("service_id"),
@@ -1036,6 +1039,7 @@ class NextTrainSensor(NationalRailCommuteEntity, SensorEntity):
             "previous_platform": self._changed_from_platform
             if self._platform_changed
             else None,
+            ATTR_COACH_COUNT: train.get("coach_count"),
             ATTR_OPERATOR: train.get("operator"),
             ATTR_OPERATOR_CODE: train.get("operator_code"),
             ATTR_SERVICE_ID: train.get("service_id"),
